@@ -46,6 +46,28 @@ docker compose -p flower-shop-demo --env-file .env -f backend/docker-compose.yml
 
 При стандартных портах health доступен без авторизации на http://localhost:8080/actuator/health. PostgreSQL доступен на `127.0.0.1:55432`. При HTTPS задайте `COOKIE_SECURE=true`. Локальный Compose использует `false` для HTTP.
 
+## Разработка frontend
+
+Запустите backend и PostgreSQL по инструкции выше. Установите Node.js 22.12 или новее. Выполните команды из корня репозитория в отдельном терминале.
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run dev
+```
+
+Откройте http://localhost:5173 и войдите под учётной записью, созданной при запуске backend. При первом входе смените временный пароль и войдите снова. Vite проксирует `/api` на `http://127.0.0.1:8080`, поэтому браузер отправляет cookie через origin frontend. Для локального HTTP оставьте `COOKIE_SECURE=false` на стороне backend. Если backend работает на другом порту, задайте `BACKEND_PROXY_TARGET` перед запуском Vite, например `$env:BACKEND_PROXY_TARGET = 'http://127.0.0.1:8081'` для demo из примера выше.
+
+Access JWT хранится в памяти. После перезагрузки страницы сессия восстанавливается через HttpOnly cookie. При истечении JWT клиент обновляет его и повторяет запрос один раз. После отзыва сессии или смены пароля приложение возвращает пользователя на страницу входа.
+
+Маршруты `/orders`, `/orders/:id`, `/customers`, `/bouquets`, `/analytics` и `/profile` доступны сотрудникам после входа и смены временного пароля. `/orders/new` доступен MANAGER и ADMIN, `/admin/users` и `/admin/audit` — только ADMIN. Рабочие разделы пока содержат заглушки, профиль и смена пароля работают через REST API.
+
+```powershell
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run build
+```
+
+Результат сборки находится в `frontend/dist`. Для разработки используйте Vite с работающим backend. Включение собранного frontend в Spring Boot запланировано отдельно.
+
 ## Ручная проверка авторизации
 
 Выполните запросы с одного origin и сохраните cookie между вызовами. Для `login`, `refresh` и `logout` передавайте заголовок из ответа `GET /api/auth/csrf` и связанную cookie. Access JWT действует 15 минут. Refresh cookie работает до 14 дней с момента входа. Успешный refresh заменяет её значение. Ошибки содержат `code`, `message`, `fieldErrors` и `correlationId`, который также возвращается в заголовке `X-Correlation-ID`.
