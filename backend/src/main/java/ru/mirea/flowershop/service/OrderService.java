@@ -214,7 +214,13 @@ public class OrderService {
      }
  }
  private static BigDecimal total(Bouquet b,int q){var t=b.getPrice().multiply(BigDecimal.valueOf(q));if(t.compareTo(new BigDecimal("99999999.99"))>0)throw bad("Order total exceeds maximum");return t;}
- private static View view(Order e){var t=e.getTotalPrice();String cat=AmountCategory.fromPrice(t).name();return new View(e.getId(),e.getOrderNumber(),e.getCustomer().getId(),e.getCustomer().getFullName(),e.getBouquet().getId(),e.getBouquet().getName(),e.getQuantity(),t,cat,e.getStatus(),e.getOrderDate(),e.getDeliveryDate(),e.getDescription(),e.isPaid(),e.isArchived(),e.getVersion());}
+ private static View view(Order order) {
+     var price = order.getTotalPrice();
+     return new View(order.getId(), order.getOrderNumber(), order.getCustomer().getId(), order.getCustomer().getFullName(),
+             order.getBouquet().getId(), order.getBouquet().getName(), order.getQuantity(), price,
+             AmountCategory.fromPrice(price).name(), order.getStatus(), order.getOrderDate(), order.getDeliveryDate(),
+             order.getDescription(), order.isPaid(), order.isArchived(), order.getVersion(), order.getCreatedAt(), order.getUpdatedAt());
+ }
  private void record(AuthPrincipal p,String action,Order e){audit.record(actor(p),action,"ORDER",e.getId(),"Order "+action.toLowerCase(Locale.ROOT));}
  private UserAccount actor(AuthPrincipal p){return users.findById(p.identity().userId()).orElse(null);}
  private static ApiException bad(String m){return new ApiException(HttpStatus.BAD_REQUEST,"BUSINESS_RULE_VIOLATION",m);}

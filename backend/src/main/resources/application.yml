@@ -6,6 +6,9 @@ spring:
       max-file-size: 5MB
       max-request-size: 6MB
       file-size-threshold: 6MB
+  jackson:
+    deserialization:
+      accept-float-as-int: false
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   datasource:

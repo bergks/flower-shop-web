@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       proxy: {
-        '^/api(?:/|$)': {
+        '^/(?:api(?:/|$)|swagger-ui(?:\\.html$|/|$)|v3/api-docs(?:/|$))': {
           target: BACKEND_PROXY_TARGET || 'http://127.0.0.1:8080',
         },
       },

@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
-export function FormField({ label, type = 'text', error, hint, ...inputProps }) {
+export function FormField({ label, type = 'text', as = 'input', error, hint, children, ...inputProps }) {
   const id = useId();
   const [visible, setVisible] = useState(false);
-  const isPassword = type === 'password';
+  const isPassword = as === 'input' && type === 'password';
+  const Control = as;
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
   const visibilityLabel = `${visible ? 'Скрыть' : 'Показать'} значение поля «${label}»`;
 
@@ -12,14 +13,14 @@ export function FormField({ label, type = 'text', error, hint, ...inputProps }) 
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <div className="field__control">
-        <input
+        <Control
           {...inputProps}
           id={id}
-          type={visible ? 'text' : type}
+          type={as === 'input' ? (visible ? 'text' : type) : undefined}
           className={isPassword ? 'field__password' : undefined}
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy || undefined}
-        />
+        >{children}</Control>
         {isPassword && (
           <button
             className="button button--icon field__toggle"

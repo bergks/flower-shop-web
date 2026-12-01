@@ -105,9 +105,11 @@ class OrderOperationsTest {
 
     @Test
     void notesUseServerAuthorAndRespectOwnershipAndOrderScope() throws Exception {
+        jdbc.update("update user_accounts set full_name = ? where id = ?", "Имя автора из БД", manager);
         var created = body(write(post(notes(active)), manager, RoleName.MANAGER,
-                Map.of("content", "Original", "pinned", false, "authorId", administrator))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.authorId").value(manager.toString())));
+                Map.of("content", "Original", "pinned", false, "authorId", administrator, "authorName", "Client name"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.authorId").value(manager.toString()))
+                .andExpect(jsonPath("$.authorName").value("Имя автора из БД")));
         String noteId = created.path("id").asText();
         String url = notes(active) + "/" + noteId;
         var edit = Map.of("content", "Updated", "pinned", true, "authorId", otherManager);
@@ -121,9 +123,11 @@ class OrderOperationsTest {
                 .andExpect(jsonPath("$.authorId").value(manager.toString()))
                 .andExpect(jsonPath("$.createdAt").value(created.path("createdAt").asText()));
         write(put(url), administrator, RoleName.ADMIN, Map.of("content", "Admin edit", "pinned", true))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.authorId").value(manager.toString()));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.authorId").value(manager.toString()))
+                .andExpect(jsonPath("$.authorName").value("Имя автора из БД"));
         send(get(notes(active)), viewer, RoleName.VIEWER).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].content").value("Admin edit"))
+                .andExpect(jsonPath("$[0].authorName").value("Имя автора из БД"))
                 .andExpect(jsonPath("$[0].pinned").value(true)).andExpect(jsonPath("$[0].updatedAt").isString());
         send(delete(url), administrator, RoleName.ADMIN).andExpect(status().isNoContent());
         send(get(notes(active)), viewer, RoleName.VIEWER).andExpect(jsonPath("$").isEmpty());
@@ -131,6 +135,90 @@ class OrderOperationsTest {
         assertAudit(UUID.fromString(noteId), manager, "ORDER_NOTE", "UPDATE", 1);
         assertAudit(UUID.fromString(noteId), administrator, "ORDER_NOTE", "UPDATE", 1);
         assertAudit(UUID.fromString(noteId), administrator, "ORDER_NOTE", "DELETE", 1);
+    }
+
+    @Test
+    void catalogHttpCrudRequiresAdminForWritesAndValidatesInput() throws Exception {
+        String customerUrl = "/api/customers";
+        var customer = new HashMap<>(Map.of("fullName", "Клиент проверки", "phone", "+79991234567",
+                "email", UUID.randomUUID() + "@example.test"));
+        write(post(customerUrl), manager, RoleName.MANAGER, customer).andExpect(status().isForbidden());
+        write(post(customerUrl), administrator, RoleName.ADMIN, Map.of("email", "invalid"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.email").exists());
+        var createdCustomer = body(write(post(customerUrl), administrator, RoleName.ADMIN, customer)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true)));
+        String customerPath = customerUrl + "/" + createdCustomer.path("id").asText();
+        customer.put("email", customer.get("email").toUpperCase(java.util.Locale.ROOT));
+        write(post(customerUrl), administrator, RoleName.ADMIN, customer).andExpect(status().isConflict());
+        customer.put("fullName", "Новое имя клиента");
+        write(put(customerPath), administrator, RoleName.ADMIN, customer).andExpect(status().isOk());
+        send(post(customerPath + "/deactivate"), administrator, RoleName.ADMIN).andExpect(status().isOk());
+        send(get(customerPath), viewer, RoleName.VIEWER).andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false)).andExpect(jsonPath("$.fullName").value("Новое имя клиента"));
+        send(post(customerPath + "/activate"), administrator, RoleName.ADMIN).andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(true));
+
+        String bouquetUrl = "/api/bouquets";
+        var bouquet = Map.of("name", "Букет проверки", "price", 1500);
+        write(post(bouquetUrl), viewer, RoleName.VIEWER, bouquet).andExpect(status().isForbidden());
+        write(post(bouquetUrl), administrator, RoleName.ADMIN, Map.of("name", "Букет проверки", "price", 0))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.price").exists());
+        var createdBouquet = body(write(post(bouquetUrl), administrator, RoleName.ADMIN, bouquet)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true)));
+        String bouquetPath = bouquetUrl + "/" + createdBouquet.path("id").asText();
+        write(put(bouquetPath), administrator, RoleName.ADMIN, Map.of("name", "Новое название", "price", 2100))
+                .andExpect(status().isOk());
+        send(post(bouquetPath + "/deactivate"), manager, RoleName.MANAGER).andExpect(status().isForbidden());
+        send(post(bouquetPath + "/deactivate"), administrator, RoleName.ADMIN).andExpect(status().isOk());
+        send(get(bouquetPath), viewer, RoleName.VIEWER).andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(false)).andExpect(jsonPath("$.name").value("Новое название"));
+        send(post(bouquetPath + "/activate"), administrator, RoleName.ADMIN).andExpect(status().isOk())
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
+    void orderHttpLifecycleReturnsTimestampsAndProtectsChanges() throws Exception {
+        jdbc.execute("create sequence if not exists order_number_seq start with 1000");
+        var catalog = service.get(active);
+        var payload = new HashMap<String, Object>(Map.of("customerId", catalog.customerId(),
+                "bouquetId", catalog.bouquetId(), "quantity", 2, "orderDate", "2024-01-02"));
+        write(post("/api/orders"), viewer, RoleName.VIEWER, payload).andExpect(status().isForbidden());
+        payload.put("quantity", 1000);
+        write(post("/api/orders"), manager, RoleName.MANAGER, payload).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.quantity").exists());
+        payload.put("quantity", 2.5);
+        write(post("/api/orders"), manager, RoleName.MANAGER, payload).andExpect(status().isBadRequest());
+        payload.put("quantity", 2);
+        var created = body(write(post("/api/orders"), manager, RoleName.MANAGER, payload)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalPrice").value(6000))
+                .andExpect(jsonPath("$.createdAt").isString()).andExpect(jsonPath("$.updatedAt").isString()));
+        assertThat(created.path("updatedAt")).isEqualTo(created.path("createdAt"));
+        UUID id = UUID.fromString(created.path("id").asText());
+        String url = "/api/orders/" + id;
+        var firstRead = body(send(get(url), viewer, RoleName.VIEWER).andExpect(status().isOk()));
+        String createdAt = firstRead.path("createdAt").asText();
+
+        payload.put("status", "CANCELLED");
+        payload.put("version", 0.5);
+        write(put(url), manager, RoleName.MANAGER, payload).andExpect(status().isBadRequest());
+        payload.put("version", 0);
+        var cancelled = body(write(put(url), manager, RoleName.MANAGER, payload).andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdAt").value(createdAt)).andExpect(jsonPath("$.version").value(1)));
+        assertThat(OffsetDateTime.parse(cancelled.path("updatedAt").asText()))
+                .isAfter(OffsetDateTime.parse(createdAt));
+        write(put(url), manager, RoleName.MANAGER, payload).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        send(delete(url).param("version", "1"), manager, RoleName.MANAGER).andExpect(status().isOk())
+                .andExpect(jsonPath("$.archived").value(true)).andExpect(jsonPath("$.version").value(2));
+        send(post(url + "/restore").param("version", "2"), manager, RoleName.MANAGER).andExpect(status().isOk())
+                .andExpect(jsonPath("$.archived").value(false)).andExpect(jsonPath("$.version").value(3));
+        send(delete(url).param("version", "3"), manager, RoleName.MANAGER).andExpect(status().isOk());
+        send(delete(url + "/permanent").param("version", "4"), manager, RoleName.MANAGER).andExpect(status().isForbidden());
+        send(delete(url + "/permanent").param("version", "4"), administrator, RoleName.ADMIN).andExpect(status().isOk());
+        send(get(url), viewer, RoleName.VIEWER).andExpect(status().isNotFound());
+        assertAudit(id, manager, "ORDER", "CREATE", 1);
+        assertAudit(id, administrator, "ORDER", "PERMANENT_DELETE", 1);
     }
 
     @Test

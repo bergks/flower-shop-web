@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -22,12 +23,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ApiError> apiException(ApiException exception, HttpServletRequest request) {
         return ResponseEntity.status(exception.status())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiError.of(request, exception.code(), exception.getMessage()));
     }
 
     @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
     ResponseEntity<ApiError> conflict(HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiError.of(request, "CONFLICT", "The operation conflicts with current data"));
     }
 
@@ -62,6 +65,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 default -> ApiError.of(servletRequest, "REQUEST_FAILED", "Request failed");
             };
         }
-        return super.handleExceptionInternal(exception, body, headers, status, request);
+        var responseHeaders = new HttpHeaders();
+        responseHeaders.putAll(headers);
+        responseHeaders.setContentType(MediaType.APPLICATION_JSON);
+        return super.handleExceptionInternal(exception, body, responseHeaders, status, request);
     }
 }

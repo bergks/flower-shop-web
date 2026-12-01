@@ -12,5 +12,5 @@ public final class OrderNoteDtos {
     public record Write(@NotBlank @Pattern(regexp = "[^\\x00]*") String content, boolean pinned) {}
 
     public record View(UUID id, UUID orderId, UUID authorId, String content, boolean pinned,
-                       OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
+                       OffsetDateTime createdAt, OffsetDateTime updatedAt, String authorName) {}
 }

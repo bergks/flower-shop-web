@@ -1,6 +1,7 @@
 @use 'tokens';
 @use 'controls';
 @use 'layout';
+@use 'workspace';
 
 *, *::before, *::after {
   box-sizing: border-box;

@@ -30,6 +30,10 @@ function clearSession(notice) {
   setSession(null, notice);
 }
 
+export function endRevokedSession(userId) {
+  if (session.user?.id === userId) clearSession('Изменения сохранены. Войдите снова.');
+}
+
 async function postWithCsrf(path, data) {
   const options = { requiresSession: false, withCredentials: true };
   const { data: csrf } = await api.get('/auth/csrf', options);
@@ -62,6 +66,14 @@ export async function login(email, password) {
   sessionVersion += 1;
   accessToken = data.accessToken;
   setSession(data.user);
+}
+
+export async function refreshSwaggerAccess() {
+  await refreshSession();
+  if (!accessToken || session.user?.mustChangePassword || !session.user?.roles.includes('ADMIN')) {
+    throw new Error('Для Swagger требуется учётная запись администратора со сменённым временным паролем.');
+  }
+  return accessToken;
 }
 
 export async function loadCurrentUser(signal) {
@@ -105,7 +117,13 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(undefined, async (failure) => {
-  const error = normalizeApiError(failure);
+  const response = failure.response;
+  const body = response?.data;
+  // An export error still uses the JSON error format.
+  const errorBody = typeof Blob !== 'undefined' && body instanceof Blob
+    ? await body.text().then(JSON.parse).catch(() => null)
+    : body;
+  const error = normalizeApiError(failure, errorBody);
   const config = failure.config;
   if (!config || config.requiresSession === false || config.sessionVersion !== sessionVersion || !accessToken) {
     throw error;

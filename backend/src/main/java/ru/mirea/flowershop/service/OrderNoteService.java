@@ -107,6 +107,6 @@ public class OrderNoteService {
 
     private static View view(OrderNote note) {
         return new View(note.getId(), note.getOrder().getId(), note.getAuthor().getId(), note.getContent(),
-                note.isPinned(), note.getCreatedAt(), note.getUpdatedAt());
+                note.isPinned(), note.getCreatedAt(), note.getUpdatedAt(), note.getAuthor().getFullName());
     }
 }

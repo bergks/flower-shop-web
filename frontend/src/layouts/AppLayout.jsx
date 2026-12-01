@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, ClipboardList, Flower2, LogOut, Menu, ScrollText, Shield, UserRound, Users, X } from 'lucide-react';
+import { BarChart3, ClipboardList, Code2, Flower2, LogOut, Menu, ScrollText, Shield, UserRound, Users, X } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { Brand } from '../components/Brand.jsx';
 import { Feedback } from '../components/Feedback.jsx';
@@ -13,6 +13,7 @@ const sections = [
 ];
 
 const adminSections = [
+  { path: '/admin/swagger', label: 'Swagger API', Icon: Code2 },
   { path: '/admin/users', label: 'Пользователи', Icon: Shield },
   { path: '/admin/audit', label: 'Журнал аудита', Icon: ScrollText },
 ];

@@ -40,15 +40,37 @@ public class AccessTokens {
     }
 
     public String issue(UUID userId, UUID sessionId) {
+        return issue(userId, sessionId, false);
+    }
+
+    public String issueForSwagger(UUID userId, UUID sessionId) {
+        return issue(userId, sessionId, true);
+    }
+
+    private String issue(UUID userId, UUID sessionId, boolean swagger) {
         Instant now = clock.instant();
-        return Jwts.builder().issuer(issuer).subject(userId.toString())
+        var builder = Jwts.builder().issuer(issuer).subject(userId.toString())
                 .id(UUID.randomUUID().toString()).claim("sid", sessionId.toString())
-                .issuedAt(Date.from(now)).expiration(Date.from(now.plus(LIFETIME)))
-                .signWith(key, Jwts.SIG.HS256).compact();
+                .issuedAt(Date.from(now)).expiration(Date.from(now.plus(LIFETIME)));
+        if (swagger) {
+            builder.claim("swagger", true);
+        }
+        return builder.signWith(key, Jwts.SIG.HS256).compact();
     }
 
     public Identity read(String token) {
+        return read(token, false);
+    }
+
+    public Identity readSwaggerCookie(String token) {
+        return read(token, true);
+    }
+
+    private Identity read(String token, boolean swagger) {
         var claims = parser.parseSignedClaims(token).getPayload();
+        if (swagger != Boolean.TRUE.equals(claims.get("swagger", Boolean.class))) {
+            throw new IllegalArgumentException("JWT cannot be used for this endpoint");
+        }
         String subject = claims.getSubject();
         String session = claims.get("sid", String.class);
         if (subject == null || session == null || claims.getExpiration() == null) {

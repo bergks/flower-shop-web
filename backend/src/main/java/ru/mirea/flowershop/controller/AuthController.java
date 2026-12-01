@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import ru.mirea.flowershop.domain.RoleName;
 import ru.mirea.flowershop.dto.AuthDtos.ChangePassword;
 import ru.mirea.flowershop.dto.AuthDtos.CsrfResponse;
 import ru.mirea.flowershop.dto.AuthDtos.CurrentUser;
@@ -77,9 +76,8 @@ public class AuthController {
     private ResponseEntity<TokenResponse> tokenResponse(IssuedTokens issued) {
         HttpHeaders headers = new HttpHeaders();
         headers.add(HttpHeaders.SET_COOKIE, cookies.refresh(issued.refreshToken(), issued.refreshMaxAge()).toString());
-        var user = issued.response().user();
-        if (!user.mustChangePassword() && user.roles().contains(RoleName.ADMIN)) {
-            swaggerCookies(headers, issued.response().accessToken(), AccessTokens.LIFETIME);
+        if (issued.swaggerToken() != null) {
+            swaggerCookies(headers, issued.swaggerToken(), AccessTokens.LIFETIME);
         } else {
             swaggerCookies(headers, "", Duration.ZERO);
         }

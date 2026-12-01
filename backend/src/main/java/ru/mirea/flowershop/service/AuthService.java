@@ -215,7 +215,9 @@ public class AuthService {
         var user = CurrentUser.from(session.getUser());
         var response = new TokenResponse(accessTokens.issue(user.id(), session.getId()),
                 AccessTokens.LIFETIME.toSeconds(), user);
-        return new IssuedTokens(response, refreshToken, Duration.between(now, session.getExpiresAt()));
+        String swaggerToken = !user.mustChangePassword() && user.roles().contains(RoleName.ADMIN)
+                ? accessTokens.issueForSwagger(user.id(), session.getId()) : null;
+        return new IssuedTokens(response, refreshToken, Duration.between(now, session.getExpiresAt()), swaggerToken);
     }
 
     private boolean matches(String candidate, String hash) {
@@ -250,7 +252,7 @@ public class AuthService {
         audit.record(user, event, "USER_ACCOUNT", user == null ? null : user.getId(), description);
     }
 
-    public record IssuedTokens(TokenResponse response, String refreshToken, Duration refreshMaxAge) {
+    public record IssuedTokens(TokenResponse response, String refreshToken, Duration refreshMaxAge, String swaggerToken) {
         @Override public String toString() { return "IssuedTokens[redacted]"; }
     }
 }

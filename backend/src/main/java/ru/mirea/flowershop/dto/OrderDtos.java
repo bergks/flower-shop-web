@@ -10,6 +10,7 @@ import ru.mirea.flowershop.domain.AmountCategory;
 import ru.mirea.flowershop.domain.OrderStatus;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,7 +26,8 @@ public final class OrderDtos {
     public record View(UUID id, String orderNumber, UUID customerId, String customerName,
             UUID bouquetId, String bouquetName, int quantity, BigDecimal totalPrice,
             String amountCategory, OrderStatus status, LocalDate orderDate, LocalDate deliveryDate,
-            String description, boolean paid, boolean archived, long version) {}
+            String description, boolean paid, boolean archived, long version,
+            OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
 
     public enum PriceOperator { EQ, GT, GTE, LT, LTE }
 

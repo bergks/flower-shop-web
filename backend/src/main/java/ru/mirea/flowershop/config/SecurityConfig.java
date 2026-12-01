@@ -74,6 +74,8 @@ public class SecurityConfig {
         var paths = PathPatternRequestMatcher.withDefaults();
         var swagger = new OrRequestMatcher(paths.matcher("/swagger-ui.html"),
                 paths.matcher("/swagger-ui/**"), paths.matcher("/v3/api-docs/**"));
+        var swaggerEntry = new OrRequestMatcher(paths.matcher(HttpMethod.GET, "/swagger-ui.html"),
+                paths.matcher(HttpMethod.GET, "/swagger-ui/index.html"));
         var csrfPaths = new OrRequestMatcher(paths.matcher(HttpMethod.POST, "/api/auth/login"),
                 paths.matcher(HttpMethod.POST, "/api/auth/refresh"),
                 paths.matcher(HttpMethod.POST, "/api/auth/logout"));
@@ -89,6 +91,12 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens).requireCsrfProtectionMatcher(csrfPaths))
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, failure) -> {
+                            String accept = request.getHeader(HttpHeaders.ACCEPT);
+                            if (swaggerEntry.matches(request) && request.getHeader(HttpHeaders.AUTHORIZATION) == null
+                                    && accept != null && accept.contains(MediaType.TEXT_HTML_VALUE)) {
+                                response.sendRedirect(request.getContextPath() + "/login?swagger=1");
+                                return;
+                            }
                             response.setStatus(401);
                             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
                             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -131,6 +139,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/**").access((authentication, context) ->
                                 new AuthorizationDecision(authentication.get().getPrincipal() instanceof AuthPrincipal current
                                         && !current.user().mustChangePassword() && !current.user().roles().isEmpty()))
+                        .requestMatchers(SpaConfig::isClientNavigation).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/", "/index.html", "/assets/**").permitAll()
                         .anyRequest().denyAll())
                 .addFilterBefore(new JwtAuthenticationFilter(tokens, auth, swagger),
                         UsernamePasswordAuthenticationFilter.class)

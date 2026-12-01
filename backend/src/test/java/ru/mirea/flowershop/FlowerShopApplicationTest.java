@@ -117,6 +117,32 @@ class FlowerShopApplicationTest {
     }
 
     @Test
+    void servesSpaRoutesWithoutOpeningApiOrInfrastructure() throws Exception {
+        for (String route : List.of("/login", "/orders/new", "/orders/" + UUID.randomUUID(), "/admin/audit/", "/unknown/page")) {
+            mvc.perform(get(route).accept(MediaType.TEXT_HTML)).andExpect(status().isOk())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                    .andExpect(content().string(org.hamcrest.Matchers.containsString("SPA test entry point")));
+        }
+        mvc.perform(get("/assets/missing.js").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(get("/swagger-ui.html")).andExpect(status().isUnauthorized());
+        for (String route : List.of("/swagger-ui.html", "/swagger-ui/index.html")) {
+            mvc.perform(get(route).accept(MediaType.TEXT_HTML)).andExpect(status().isFound())
+                    .andExpect(redirectedUrl("/login?swagger=1"));
+        }
+        mvc.perform(get("/swagger-ui/swagger-ui.css").accept(MediaType.TEXT_HTML)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/v3/api-docs/swagger-config").accept(MediaType.TEXT_HTML)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/does-not-exist").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        String token = login(createUser(RoleName.VIEWER, false), PASSWORD).get("accessToken").asText();
+        mvc.perform(bearer(get("/api/does-not-exist").accept(MediaType.TEXT_HTML), token))
+                .andExpect(status().isNotFound()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
     void loginRefreshAndLogoutRequireCsrf() throws Exception {
         for (String endpoint : List.of("login", "refresh", "logout")) {
             mvc.perform(post("/api/auth/" + endpoint).cookie(csrf.cookie()))
@@ -222,10 +248,13 @@ class FlowerShopApplicationTest {
         var docsCookie = next.getResponse().getCookie(AuthCookies.SWAGGER);
         assertThat(docsCookie).isNotNull();
         assertThat(docsCookie.isHttpOnly()).isTrue();
-        mvc.perform(get("/swagger-ui.html").cookie(docsCookie)).andExpect(status().is3xxRedirection());
+        assertThat(docsCookie.getValue()).isNotEqualTo(nextToken);
+        mvc.perform(get("/swagger-ui.html").accept(MediaType.TEXT_HTML).cookie(docsCookie))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/swagger-ui/index.html"));
         mvc.perform(get("/v3/api-docs").cookie(docsCookie)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.bearerFormat").value("JWT"));
         mvc.perform(get("/api/auth/me").cookie(docsCookie)).andExpect(status().isUnauthorized());
+        mvc.perform(bearer(get("/api/auth/me"), docsCookie.getValue())).andExpect(status().isUnauthorized());
     }
 
     @Test
