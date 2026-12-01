@@ -138,3 +138,393 @@ SELECT count(*) FROM orders o LEFT JOIN customers c ON c.id=o.customer_id LEFT J
 4. Перевести заказ через `IN_DELIVERY` в `DELIVERED` (каждый раз подставлять свежие `version` и полный PUT DTO), затем вызвать `DELETE /api/orders/{id}?version={version}`. Восстановить через `POST /api/orders/{id}/restore?version={version}` — статус останется `DELIVERED`.
 5. Для окончательного удаления архивировать заказ и вызвать `DELETE /api/orders/{id}/permanent?version={version}` под ADMIN. Для проверки конфликтов повторно отправьте запрос с предыдущей версией: ожидается HTTP 409. Архивные заказы не изменяются через PUT.
 6. Для проверки ролей используйте токены VIEWER и MANAGER: VIEWER может выполнять GET, MANAGER — операции с заказами, но не удаление `/permanent`; изменения клиентов и букетов доступны только ADMIN. Неактивные записи нельзя выбирать при создании/замене клиента или букета.
+
+## Поиск и фильтрация заказов через Swagger
+
+Откройте **GET /api/orders → Try it out** и заполните нужные поля. Фильтры применяются совместно. Передайте UUID из `GET /api/customers` и `GET /api/bouquets`.
+
+| Параметры | Значение |
+|---|---|
+| `search` | Частичное совпадение по номеру заказа, имени клиента, названию букета, пожеланиям клиента или сумме с десятичной точкой. Регистр игнорируется. Краевые пробелы убираются, пустой поиск пропускается, символы `%` и `_` ищутся буквально. |
+| `customerId`, `bouquetId` | UUID клиента или букета |
+| `status` | `NEW`, `CONFIRMED`, `IN_DELIVERY`, `DELIVERED`, `CANCELLED` |
+| `paid`, `archived` | `true` или `false`. По умолчанию учитывается любая оплата и только неархивные заказы. Для архивного списка передайте `archived=true`. |
+| `amountCategory` | `LOW` для суммы < 3000, `MEDIUM` для суммы от 3000 включительно до 5000, `HIGH` для суммы от 5000 включительно |
+| `tag` | Точное совпадение с тегом с учётом регистра, до 50 символов. Краевые пробелы убираются, пустое значение пропускается. |
+| `priceOperator`, `priceValue` | Передаются вместе. Операторы `EQ`, `GT`, `GTE`, `LT`, `LTE`. Сумма от 0 до 99999999.99, до двух знаков после точки. |
+| `dateFrom`, `dateTo` | Границы даты оформления включительно в формате `YYYY-MM-DD`. Можно указать только одну границу. |
+| `sort` | Одна пара `поле,направление`. Поля `orderDate`, `totalPrice`, `customerName`. Направления `asc` и `desc`. По умолчанию `orderDate,desc`. При равенстве применяется `id,asc`. |
+| `page`, `size` | Страница с 0, по умолчанию 0. Размер от 1 до 100, по умолчанию 20. |
+
+```http
+GET /api/orders?status=CONFIRMED&paid=false&amountCategory=MEDIUM&dateFrom=2026-09-01&sort=totalPrice,asc&size=10
+GET /api/orders?archived=true&search=ORD-&priceOperator=GTE&priceValue=5000&sort=customerName,asc
+```
+
+Успешный ответ содержит `content` (массив DTO заказов, как в `GET /api/orders/{id}`), `page`, `size`, `totalElements` и `totalPages`. Итоги относятся ко всей отфильтрованной выборке. При отсутствии совпадений возвращается HTTP 200, например:
+
+```json
+{"content":[],"page":0,"size":20,"totalElements":0,"totalPages":0}
+```
+
+Некорректные значения, обратный диапазон дат или неполная пара параметров цены возвращают HTTP 400 в едином формате с `code`, `message`, `fieldErrors` и `correlationId`.
+
+## Заметки, теги и массовые операции в Swagger
+
+Передайте access JWT через **Authorize**. В примерах подставьте UUID из ответов API и текущую версию заказа. Примеры тегов и массовой операции показаны для исходной версии `0`.
+
+### Заметки
+
+| Запрос | Результат |
+|---|---|
+| `GET /api/orders/{id}/notes` | HTTP 200 и массив заметок. Сначала закреплённые, затем остальные. Внутри группы порядок от новых к старым, при равенстве по UUID. |
+| `POST /api/orders/{id}/notes` | HTTP 201 и созданная заметка |
+| `PUT /api/orders/{id}/notes/{noteId}` | HTTP 200 и обновлённая заметка |
+| `DELETE /api/orders/{id}/notes/{noteId}` | HTTP 204 |
+
+Тело POST и PUT
+
+```json
+{"content":"Позвонить перед доставкой","pinned":true}
+```
+
+Пример ответа POST
+
+```json
+{
+  "id": "ef8c622d-8fe1-4492-a290-51906703583c",
+  "orderId": "20000000-0000-0000-0000-000000000008",
+  "authorId": "52f115fa-6ee8-44c9-8ee8-ab61d1b4f793",
+  "content": "Позвонить перед доставкой",
+  "pinned": true,
+  "createdAt": "2026-12-01T10:00:00Z",
+  "updatedAt": "2026-12-01T10:00:00Z"
+}
+```
+
+Автор берётся из сессии, текст должен содержать непробельный символ. Список доступен всем ролям, включая VIEWER. MANAGER создаёт заметки и меняет или удаляет свои. ADMIN управляет любыми заметками. Заметки архивного заказа доступны только для чтения. При обращении к заметке другого заказа возвращается HTTP 404.
+
+### Теги
+
+| Запрос | Что передать |
+|---|---|
+| `GET /api/orders/{id}/tags` | UUID заказа |
+| `POST /api/orders/{id}/tags` | JSON с `tag` и `version` |
+| `DELETE /api/orders/{id}/tags?tag=urgent&version=1` | Тег и версия в query-параметрах |
+
+Пример POST для заказа без тегов
+
+```json
+{"tag":" urgent ","version":0}
+```
+
+Все три запроса возвращают HTTP 200 с массивом тегов и версией заказа. Пример ответа POST
+
+```json
+{"tags":["urgent"],"version":1}
+```
+
+Пробелы по краям убираются перед проверкой длины в 1–50 символов. Регистр учитывается при записи и фильтрации, например `GET /api/orders?tag=urgent`. Повторное добавление и удаление отсутствующего тега сохраняют набор и версию. Устаревшая версия возвращает HTTP 409 с кодом `VERSION_CONFLICT`. Читать теги могут все роли, менять их могут MANAGER и ADMIN у неархивных заказов в статусах `NEW`, `CONFIRMED` и `IN_DELIVERY`.
+
+### Массовые операции
+
+`POST /api/orders/bulk` доступен MANAGER и ADMIN. Передайте от 1 до 100 элементов `items` с уникальными `id` и текущими `version`. Поддерживаются `ARCHIVE`, `RESTORE`, `CHANGE_STATUS` с полем `status`, а также `ADD_TAG` и `REMOVE_TAG` с полем `tag`.
+
+Пример запроса с устаревшей версией второго заказа
+
+```json
+{
+  "operation": "ADD_TAG",
+  "tag": "urgent",
+  "items": [
+    {"id":"20000000-0000-0000-0000-000000000008","version":0},
+    {"id":"20000000-0000-0000-0000-000000000009","version":99}
+  ]
+}
+```
+
+Пример частично успешного ответа HTTP 200
+
+```json
+{
+  "total": 2,
+  "succeeded": 1,
+  "failed": 1,
+  "results": [
+    {"id":"20000000-0000-0000-0000-000000000008","success":true,"code":null,"message":null,"version":1},
+    {"id":"20000000-0000-0000-0000-000000000009","success":false,"code":"VERSION_CONFLICT","message":"Order version is stale","version":null}
+  ]
+}
+```
+
+Каждый элемент и его аудит сохраняются в отдельной транзакции. Результаты возвращаются в порядке запроса. Для корректного пакета ответ всегда HTTP 200 с результатами, в том числе когда все элементы завершились ошибкой. Некорректный пакет возвращает HTTP 400 до обработки элементов. Успешные повторы операций с тегами записываются в аудит с указанием, что набор уже был в запрошенном состоянии.
+
+## Импорт и экспорт CSV через Swagger
+
+Откройте Swagger UI, войдите как ADMIN и укажите access JWT через **Authorize**. API экспорта также доступен MANAGER и VIEWER. Preview и apply доступны ADMIN и MANAGER.
+
+В **GET /api/orders/export → Try it out** доступны те же фильтры и сортировка, что у списка заказов. По умолчанию выгружаются неархивные заказы. Допустимые значения `page` и `size` проверяются, в файл попадает вся отфильтрованная выборка.
+
+```http
+GET /api/orders/export?status=CONFIRMED&amountCategory=MEDIUM&sort=totalPrice,desc
+```
+
+Скачиваемый файл `orders.csv` имеет тип `text/csv;charset=UTF-8`, кодировку UTF-8 с BOM и разделитель `;`. Первая запись содержит заголовки. Даты записываются как `YYYY-MM-DD`, суммы — с десятичной точкой. Кавычки внутри экранированного поля удваиваются. Формульные префиксы в текстовых полях защищены ведущим апострофом, собственный ведущий апостроф удваивается. Импорт восстанавливает исходное значение защищённых полей `orderNumber` и `description`.
+
+```csv
+orderNumber;customerId;customerName;bouquetId;bouquetName;quantity;orderDate;deliveryDate;status;paid;description;totalPrice;amountCategory;archived;version
+```
+
+| Столбцы | Правила импорта |
+|---|---|
+| `customerId`, `bouquetId`, `quantity`, `orderDate` | Обязательны заголовки и значения. Для справочников используются UUID существующих записей. |
+| `orderNumber` | Необязателен. Используется для поиска существующего заказа. Новые номера выдаёт сервер. |
+| `version` | Обязателен при обновлении существующего заказа. При создании версия назначается сервером. |
+| `status`, `paid` | Необязательны. При создании по умолчанию `NEW` и `false`. При обновлении пустое поле сохраняет текущее значение. |
+| `deliveryDate`, `description` | Необязательны. Пустое или пропущенное поле задаёт отсутствие значения, за исключением сохранения существующего пустого описания. |
+| `customerName`, `bouquetName`, `totalPrice`, `amountCategory`, `archived` | Информационные. Сумма определяется правилами заказа, архивность управляется обычными операциями архивации и восстановления. |
+
+Импорт принимает UTF-8 с BOM или без него, до 5 МиБ и до 1000 записей данных. Порядок столбцов можно менять. Повторяющиеся и неизвестные заголовки, файл без данных, превышение лимитов и нарушения синтаксиса возвращают HTTP 400. Номера записей в ответе считаются с заголовком как записью 1. Поле с переносом строки остаётся частью одной CSV-записи.
+
+### Preview и apply
+
+В **POST /api/orders/import/preview → Try it out** выберите файл и укажите `mode`. В **POST /api/orders/import/apply → Try it out** отправьте файл и режим повторно. Оба запроса используют `multipart/form-data`, файл передаётся в поле `file`.
+
+- `CREATE_ONLY` создаёт заказы для строк с пустым или неизвестным номером и отклоняет строки с существующим номером.
+- `UPSERT` создаёт заказы для строк с пустым или неизвестным номером и обновляет существующий заказ при актуальной версии. UUID и номер существующего заказа сохраняются.
+- Новые заказы создаются в статусе `NEW`. Для обновлений действуют обычные ограничения заказов. Если номер повторён внутри файла, отклоняются все строки с этим номером.
+- Preview не расходует номера. Apply заново проверяет файл и состояние БД, обрабатывает строки независимо и сохраняет успешные изменения вместе с аудитом.
+- Повторный импорт строк с пустым или всё ещё неизвестным номером может создать дубликаты. Для повторного обновления используйте фактический номер и актуальную версию.
+
+Пример `new-orders.csv` для demo-базы
+
+```csv
+customerId;bouquetId;quantity;orderDate;description
+00000000-0000-0000-0000-000000000001;10000000-0000-0000-0000-000000000001;1;2026-08-01;"Открытка; подпись ""С праздником!"""
+00000000-0000-0000-0000-000000000001;10000000-0000-0000-0000-000000000001;abc;2026-08-01;
+```
+
+Пример `update-orders.csv` для UPSERT на исходных demo-данных
+
+```csv
+orderNumber;customerId;bouquetId;quantity;orderDate;paid;description;version
+ORD-000008;00000000-0000-0000-0000-000000000006;10000000-0000-0000-0000-000000000003;1;2026-09-20;true;Без упаковки;0
+```
+
+```powershell
+curl.exe -H "Authorization: Bearer $env:ACCESS_TOKEN" -F "mode=CREATE_ONLY" -F "file=@new-orders.csv;type=text/csv" http://localhost:8080/api/orders/import/preview
+curl.exe -H "Authorization: Bearer $env:ACCESS_TOKEN" -F "mode=CREATE_ONLY" -F "file=@new-orders.csv;type=text/csv" http://localhost:8080/api/orders/import/apply
+```
+
+Пример ответа preview для `new-orders.csv`
+
+```json
+{
+  "total": 2, "created": 1, "updated": 0, "failed": 1,
+  "rows": [
+    {
+      "row": 2, "action": "CREATE", "id": null, "orderNumber": null,
+      "data": {
+        "customerId": "00000000-0000-0000-0000-000000000001",
+        "bouquetId": "10000000-0000-0000-0000-000000000001",
+        "quantity": 1, "orderDate": "2026-08-01", "deliveryDate": null,
+        "status": "NEW", "paid": false, "description": "Открытка; подпись \"С праздником!\"", "version": null
+      },
+      "errors": []
+    },
+    {
+      "row": 3, "action": "ERROR", "id": null, "orderNumber": null,
+      "data": {
+        "customerId": "00000000-0000-0000-0000-000000000001",
+        "bouquetId": "10000000-0000-0000-0000-000000000001",
+        "quantity": null, "orderDate": "2026-08-01", "deliveryDate": null,
+        "status": null, "paid": null, "description": null, "version": null
+      },
+      "errors": [{"field":"quantity","code":"INVALID_VALUE","message":"Invalid value for quantity"}]
+    }
+  ]
+}
+```
+
+Пример ответа apply на чистой demo-базе. Первая строка содержит фактический UUID, номер и версию. Ошибка второй строки остаётся в массиве `rows`. Оба ответа возвращают HTTP 200.
+
+```json
+{
+  "total": 2, "created": 1, "updated": 0, "failed": 1,
+  "rows": [
+    {
+      "row": 2, "action": "CREATE", "id": "ef8c622d-8fe1-4492-a290-51906703583c", "orderNumber": "ORD-000013",
+      "data": {
+        "customerId": "00000000-0000-0000-0000-000000000001",
+        "bouquetId": "10000000-0000-0000-0000-000000000001",
+        "quantity": 1, "orderDate": "2026-08-01", "deliveryDate": null,
+        "status": "NEW", "paid": false, "description": "Открытка; подпись \"С праздником!\"", "version": 0
+      },
+      "errors": []
+    },
+    {
+      "row": 3, "action": "ERROR", "id": null, "orderNumber": null,
+      "data": {
+        "customerId": "00000000-0000-0000-0000-000000000001",
+        "bouquetId": "10000000-0000-0000-0000-000000000001",
+        "quantity": null, "orderDate": "2026-08-01", "deliveryDate": null,
+        "status": null, "paid": null, "description": null, "version": null
+      },
+      "errors": [{"field":"quantity","code":"INVALID_VALUE","message":"Invalid value for quantity"}]
+    }
+  ]
+}
+```
+
+## Аналитика заказов
+
+`GET /api/analytics/summary` доступен VIEWER, MANAGER и ADMIN. В Swagger откройте операцию, укажите access JWT через **Authorize** и выполните запрос без параметров.
+
+| Поля ответа | Правило расчёта |
+|---|---|
+| `metrics.totalOrders`, `nonArchivedOrders`, `archivedOrders` | Все заказы и разбиение по признаку `archived`. Статус заказа учитывается независимо. |
+| `metrics.paidOrders` | Число заказов с `paid=true`, включая архивные. |
+| `metrics.averageOrderPrice`, `minOrderPrice`, `maxOrderPrice` | Среднее, минимум и максимум сохранённой `totalPrice` по всем заказам. Для пустой выборки — `null`. |
+| `metrics.deliveredRevenue` | Сумма сохранённой `totalPrice` по статусу `DELIVERED`, включая архивные и неоплаченные заказы. При отсутствии доставленных заказов — `0.00`. |
+| `metrics.totalCustomers`, `totalBouquets` | Все записи справочников, включая деактивированные и записи без заказов. |
+| `metrics.cancellationRatePercent` | Число заказов `CANCELLED`, делённое на общее число заказов и умноженное на 100. Учитывается архив, для пустой выборки — `0.00`. |
+| `byStatus`, `byAmountCategory` | Количество заказов по каждому статусу и каждой ценовой категории, включая нули. `LOW` < 3000, `MEDIUM` от 3000 включительно до 5000, `HIGH` от 5000 включительно. |
+| `byCustomer`, `byBouquet` | Группы по UUID клиента или букета с названием и числом заказов. Присутствуют все группы с заказами, включая деактивированные справочники. Порядок по убыванию количества, затем по UUID. |
+| `mostPopularBouquet` | Букет с наибольшим числом неотменённых заказов, включая архивные. При равенстве выбирается наименьший UUID. `count` содержит число таких заказов. При их отсутствии поле равно `null`. |
+
+Денежные поля выражены в рублях. Средняя стоимость и доля отменённых округляются до двух знаков по правилу `HALF_UP`. Количества — целые числа. Для пустой БД группировки по клиентам и букетам возвращают пустые массивы.
+
+Пример ответа HTTP 200 на исходных demo-данных
+
+```json
+{
+  "metrics": {
+    "totalOrders": 12,
+    "nonArchivedOrders": 10,
+    "archivedOrders": 2,
+    "paidOrders": 3,
+    "averageOrderPrice": 4466.67,
+    "minOrderPrice": 1800.00,
+    "maxOrderPrice": 8400.00,
+    "totalCustomers": 6,
+    "totalBouquets": 6,
+    "deliveredRevenue": 14200.00,
+    "cancellationRatePercent": 16.67
+  },
+  "byStatus": [
+    {"status":"NEW","count":3},
+    {"status":"CONFIRMED","count":2},
+    {"status":"IN_DELIVERY","count":2},
+    {"status":"DELIVERED","count":3},
+    {"status":"CANCELLED","count":2}
+  ],
+  "byCustomer": [
+    {"id":"00000000-0000-0000-0000-000000000001","name":"Анна Смирнова","count":2},
+    {"id":"00000000-0000-0000-0000-000000000002","name":"Дмитрий Кузнецов","count":2},
+    {"id":"00000000-0000-0000-0000-000000000003","name":"Ольга Иванова","count":2},
+    {"id":"00000000-0000-0000-0000-000000000004","name":"Сергей Попов","count":2},
+    {"id":"00000000-0000-0000-0000-000000000005","name":"Мария Соколова","count":2},
+    {"id":"00000000-0000-0000-0000-000000000006","name":"Игорь Волков","count":2}
+  ],
+  "byBouquet": [
+    {"id":"10000000-0000-0000-0000-000000000001","name":"Розы \"Классика\"","count":2},
+    {"id":"10000000-0000-0000-0000-000000000002","name":"Пионы \"Нежность\"","count":2},
+    {"id":"10000000-0000-0000-0000-000000000003","name":"Тюльпаны \"Весна\"","count":2},
+    {"id":"10000000-0000-0000-0000-000000000004","name":"Хризантемы \"Уют\"","count":2},
+    {"id":"10000000-0000-0000-0000-000000000005","name":"Свадебный \"Белый сад\"","count":2},
+    {"id":"10000000-0000-0000-0000-000000000006","name":"Микс \"Полевой\"","count":2}
+  ],
+  "byAmountCategory": [
+    {"category":"LOW","count":2},
+    {"category":"MEDIUM","count":6},
+    {"category":"HIGH","count":4}
+  ],
+  "mostPopularBouquet": {"id":"10000000-0000-0000-0000-000000000001","name":"Розы \"Классика\"","count":2}
+}
+```
+
+## Управление пользователями и журнал аудита
+
+Откройте Swagger UI, войдите как ADMIN со сменённым временным паролем и укажите access JWT через **Authorize**. Все маршруты раздела требуют роль ADMIN.
+
+| Метод и путь | Результат |
+|---|---|
+| `GET /api/admin/users` | HTTP 200 и страница пользователей |
+| `GET /api/admin/users/{id}` | HTTP 200 и карточка пользователя по UUID |
+| `POST /api/admin/users` | HTTP 201 и карточка созданного пользователя |
+| `PUT /api/admin/users/{id}` | HTTP 200 и карточка после замены имени, email, ролей и активности |
+| `POST /api/admin/users/{id}/reset-password` | HTTP 204 |
+| `GET /api/admin/audit` | HTTP 200 и страница событий |
+
+Тело POST для создания
+
+```json
+{"fullName":"Анна Иванова","email":"anna.staff@example.test","roles":["MANAGER"],"temporaryPassword":"example-only-password"}
+```
+
+Пример ответа HTTP 201
+
+```json
+{
+  "id": "ef8c622d-8fe1-4492-a290-51906703583c",
+  "fullName": "Анна Иванова",
+  "email": "anna.staff@example.test",
+  "roles": ["MANAGER"],
+  "active": true,
+  "mustChangePassword": true,
+  "createdAt": "2026-12-01T10:00:00Z",
+  "updatedAt": "2026-12-01T10:00:00Z"
+}
+```
+
+Тело PUT для деактивации и изменения роли. Для активации передайте `active: true`.
+
+```json
+{"fullName":"Анна Иванова","email":"anna.staff@example.test","roles":["VIEWER"],"active":false}
+```
+
+Тело POST для сброса пароля
+
+```json
+{"temporaryPassword":"example-reset-password"}
+```
+
+Допустимы роли `VIEWER`, `MANAGER` и `ADMIN`. Требуется хотя бы одна роль. Email сохраняется в нижнем регистре, совпадение без учёта регистра даёт HTTP 409. Создание активирует учётную запись. Временный пароль передаёт администратор. Пароль должен содержать минимум 12 символов и занимать максимум 72 байта UTF-8. До смены временного пароля доступны только предусмотренные операции авторизации.
+
+Деактивация или снятие роли у последнего активного администратора дают HTTP 400 `LAST_ACTIVE_ADMIN`. При наличии других администраторов те же действия над собственной учётной записью дают HTTP 400 `SELF_ADMIN_CHANGE`. Изменение email, ролей или активности, а также сброс пароля отзывают все сессии пользователя. При отзыве ранее выданные access JWT и refresh-токены дают HTTP 401. Сброс снимает временную блокировку и обнуляет счётчик неудачных попыток входа. Успешные изменения и события аудита фиксируются в одной транзакции.
+
+### Поиск пользователей и аудит
+
+Для обоих списков `page` начинается с 0 и равен 0 по умолчанию. `size` по умолчанию равен 20, допустимый диапазон — 1–100. Формат сортировки — `поле,asc` или `поле,desc`. По умолчанию `createdAt,desc`. При равенстве применяется `id,asc`. Ответы содержат `content`, `page`, `size`, `totalElements`, `totalPages`.
+
+- Пользователи. `search` ищет часть имени или email без учёта регистра. Фильтры `role` и `active` применяются совместно. Сортировка по `fullName`, `email` или `createdAt`.
+- Аудит. `search` ищет часть описания без учёта регистра. `userId`, `eventType`, `entityType`, `entityId`, `correlationId` фильтруют по точному совпадению. `dateFrom` и `dateTo` — включительные границы ISO 8601 с часовым поясом. При передаче смещения через URL экранируйте `+` как `%2B`. Сортировка по `createdAt`, `eventType` или `entityType`.
+
+```http
+GET /api/admin/users?search=anna&role=MANAGER&active=true&sort=email,asc&size=10
+GET /api/admin/audit?entityType=USER_ACCOUNT&eventType=RESET_PASSWORD&dateFrom=2026-12-01T10:00:00Z&sort=createdAt,desc
+```
+
+Пример ответа списка аудита
+
+```json
+{
+  "content": [
+    {
+      "id": "43e2276b-bdf2-4551-a450-eb87d884906c",
+      "userId": "52f115fa-6ee8-44c9-8ee8-ab61d1b4f793",
+      "userFullName": "Администратор",
+      "userEmail": "admin@example.test",
+      "eventType": "RESET_PASSWORD",
+      "entityType": "USER_ACCOUNT",
+      "entityId": "ef8c622d-8fe1-4492-a290-51906703583c",
+      "description": "Temporary password reset and all sessions revoked",
+      "correlationId": "admin-password-reset",
+      "createdAt": "2026-12-01T10:12:00Z"
+    }
+  ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+
+Поля пользователя показывают текущие имя и email автора. При неизвестном пользователе все три поля пользователя равны `null`. `entityId` также может быть `null`. UUID удалённого заказа сохраняется в истории. Операции с учётной записью записываются с типами `CREATE`, `UPDATE`, `CHANGE_ROLES`, `ACTIVATE`, `DEACTIVATE` и `RESET_PASSWORD`.

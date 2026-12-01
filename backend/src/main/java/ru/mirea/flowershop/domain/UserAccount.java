@@ -16,7 +16,7 @@ public class UserAccount extends UuidEntity {
  @Column(name="updated_at",nullable=false) private OffsetDateTime updatedAt;
  @ManyToMany(fetch=FetchType.LAZY) @JoinTable(name="user_roles",joinColumns=@JoinColumn(name="user_id"),inverseJoinColumns=@JoinColumn(name="role_id")) private java.util.Set<Role> roles=new java.util.HashSet<>();
  @PrePersist void created(){createdAt=updatedAt=OffsetDateTime.now();}
- @PreUpdate void updated(){updatedAt=OffsetDateTime.now();}
+ @PreUpdate public void touch(){updatedAt=OffsetDateTime.now();}
  public String getEmail(){return email;} public void setEmail(String v){email=v;}
  public String getFullName(){return fullName;} public void setFullName(String v){fullName=v;}
  public String getPasswordHash(){return passwordHash;} public void setPasswordHash(String v){passwordHash=v;}
@@ -24,5 +24,7 @@ public class UserAccount extends UuidEntity {
  public boolean isMustChangePassword(){return mustChangePassword;} public void setMustChangePassword(boolean v){mustChangePassword=v;}
  public int getFailedLoginAttempts(){return failedLoginAttempts;} public void setFailedLoginAttempts(int v){failedLoginAttempts=v;}
  public OffsetDateTime getLockedUntil(){return lockedUntil;} public void setLockedUntil(OffsetDateTime v){lockedUntil=v;}
+ public OffsetDateTime getCreatedAt(){return createdAt;}
+ public OffsetDateTime getUpdatedAt(){return updatedAt;}
  public java.util.Set<Role> getRoles(){return roles;}
 }

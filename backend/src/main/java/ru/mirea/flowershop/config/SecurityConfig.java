@@ -122,6 +122,12 @@ public class SecurityConfig {
                                     && !current.user().mustChangePassword()
                                     && current.user().roles().contains(RoleName.ADMIN));
                         })
+                        .requestMatchers(paths.matcher("/api/admin/**")).access((authentication, context) -> {
+                            Object principal = authentication.get().getPrincipal();
+                            return new AuthorizationDecision(principal instanceof AuthPrincipal current
+                                    && !current.user().mustChangePassword()
+                                    && current.user().roles().contains(RoleName.ADMIN));
+                        })
                         .requestMatchers("/api/**").access((authentication, context) ->
                                 new AuthorizationDecision(authentication.get().getPrincipal() instanceof AuthPrincipal current
                                         && !current.user().mustChangePassword() && !current.user().roles().isEmpty()))

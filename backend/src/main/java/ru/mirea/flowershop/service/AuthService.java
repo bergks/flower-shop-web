@@ -5,6 +5,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.mirea.flowershop.domain.RefreshSession;
+import ru.mirea.flowershop.domain.RoleName;
 import ru.mirea.flowershop.domain.UserAccount;
 import ru.mirea.flowershop.dto.AuthDtos.ChangePassword;
 import ru.mirea.flowershop.dto.AuthDtos.CurrentUser;
@@ -12,6 +13,7 @@ import ru.mirea.flowershop.dto.AuthDtos.Login;
 import ru.mirea.flowershop.dto.AuthDtos.TokenResponse;
 import ru.mirea.flowershop.error.ApiException;
 import ru.mirea.flowershop.repository.RefreshSessionRepository;
+import ru.mirea.flowershop.repository.RoleRepository;
 import ru.mirea.flowershop.repository.UserAccountRepository;
 import ru.mirea.flowershop.security.AccessTokens;
 import ru.mirea.flowershop.security.AccessTokens.Identity;
@@ -37,6 +39,7 @@ public class AuthService {
 
     private final UserAccountRepository users;
     private final RefreshSessionRepository sessions;
+    private final RoleRepository roles;
     private final PasswordEncoder passwords;
     private final AccessTokens accessTokens;
     private final AuditService audit;
@@ -45,9 +48,10 @@ public class AuthService {
     private final String dummyHash;
 
     public AuthService(UserAccountRepository users, RefreshSessionRepository sessions, PasswordEncoder passwords,
-                       AccessTokens accessTokens, AuditService audit, Clock clock) {
+                       AccessTokens accessTokens, AuditService audit, Clock clock, RoleRepository roles) {
         this.users = users;
         this.sessions = sessions;
+        this.roles = roles;
         this.passwords = passwords;
         this.accessTokens = accessTokens;
         this.audit = audit;
@@ -136,10 +140,7 @@ public class AuthService {
             record(user, "PASSWORD_CHANGE_FAILED", "Current password did not match");
             throw invalidCredentials();
         }
-        if (!PasswordPolicy.accepts(request.newPassword())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_POLICY",
-                    "Password must have at least 12 characters and at most 72 UTF-8 bytes");
-        }
+        validateNewPassword(request.newPassword());
         if (request.newPassword().equals(request.currentPassword())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_UNCHANGED", "Choose a different password");
         }
@@ -147,17 +148,49 @@ public class AuthService {
         user.setPasswordHash(passwords.encode(request.newPassword()));
         user.setMustChangePassword(false);
         clearLoginFailures(user);
-        sessions.revokeAll(user.getId(), OffsetDateTime.now(clock));
+        revokeSessions(user.getId());
         record(user, "PASSWORD_CHANGED", "Password changed and all sessions revoked");
     }
 
-    // Shared by future account administration. The caller must enforce ADMIN access.
+    // Internal account disable operation. The caller must enforce ADMIN access.
     @Transactional
     public void disableAccount(UUID userId) {
+        lockAccountAdministration();
         var user = users.lockById(userId).orElseThrow(
                 () -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "User not found"));
+        ensureActiveAdministratorRemains(user, false);
         user.setActive(false);
+        revokeSessions(userId);
+    }
+
+    void lockAccountAdministration() {
+        roles.lockByName(RoleName.ADMIN).orElseThrow(() -> new IllegalStateException("ADMIN role is missing"));
+    }
+
+    void ensureActiveAdministratorRemains(UserAccount user, boolean remainsActiveAdmin) {
+        if (!remainsActiveAdmin && user.isActive()
+                && user.getRoles().stream().anyMatch(role -> role.getName() == RoleName.ADMIN)
+                && !users.existsByIdNotAndActiveTrueAndRoles_Name(user.getId(), RoleName.ADMIN)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "LAST_ACTIVE_ADMIN", "At least one active administrator is required");
+        }
+    }
+
+    void assignTemporaryPassword(UserAccount user, String password) {
+        validateNewPassword(password);
+        user.setPasswordHash(passwords.encode(password));
+        user.setMustChangePassword(true);
+        clearLoginFailures(user);
+    }
+
+    void revokeSessions(UUID userId) {
         sessions.revokeAll(userId, OffsetDateTime.now(clock));
+    }
+
+    private static void validateNewPassword(String password) {
+        if (!PasswordPolicy.accepts(password)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_POLICY",
+                    "Password must have at least 12 characters and at most 72 UTF-8 bytes");
+        }
     }
 
     private Optional<RefreshSession> activeSession(Identity identity) {
