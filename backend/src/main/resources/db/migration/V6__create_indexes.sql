@@ -1,0 +1,17 @@
+﻿CREATE UNIQUE INDEX customers_email_lower_uq ON customers (lower(email));
+CREATE UNIQUE INDEX user_accounts_email_lower_uq ON user_accounts (lower(email));
+CREATE INDEX orders_customer_id_idx ON orders(customer_id);
+CREATE INDEX orders_bouquet_id_idx ON orders(bouquet_id);
+CREATE INDEX orders_status_order_date_idx ON orders(status, order_date);
+CREATE INDEX orders_archived_paid_idx ON orders(archived, paid);
+CREATE INDEX orders_order_date_idx ON orders(order_date);
+CREATE INDEX orders_total_price_idx ON orders(total_price);
+CREATE INDEX order_notes_order_created_idx ON order_notes(order_id, created_at);
+CREATE INDEX audit_events_created_at_idx ON audit_events(created_at DESC);
+CREATE INDEX audit_events_entity_idx ON audit_events(entity_type, entity_id);
+ALTER TABLE orders ADD CONSTRAINT orders_status_check CHECK (status IN ('NEW','CONFIRMED','IN_DELIVERY','DELIVERED','CANCELLED'));
+ALTER TABLE bouquets ADD CONSTRAINT bouquets_name_not_blank CHECK (length(trim(name)) > 0);
+ALTER TABLE customers ADD CONSTRAINT customers_name_not_blank CHECK (length(trim(full_name)) > 0);
+ALTER TABLE customers ADD CONSTRAINT customers_phone_format CHECK (phone ~ '^[0-9+() -]+$' AND length(regexp_replace(phone, '[^0-9]', '', 'g')) BETWEEN 10 AND 15);
+ALTER TABLE orders ADD CONSTRAINT orders_description_length CHECK (description IS NULL OR length(description) <= 1000);
+ALTER TABLE bouquets ADD CONSTRAINT bouquets_description_length CHECK (description IS NULL OR length(description) <= 1000);

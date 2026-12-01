@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:flower_shop
+    username: sa
+    password: ""
+  flyway:
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: none

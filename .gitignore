@@ -1,0 +1,6 @@
+docs
+AGENTS.md
+.env
+.env.*
+!.env.example
+backend/target/

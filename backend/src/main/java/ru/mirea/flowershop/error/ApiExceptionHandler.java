@@ -1,0 +1,59 @@
+package ru.mirea.flowershop.error;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+
+import java.util.LinkedHashMap;
+
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+    @ExceptionHandler(ApiException.class)
+    ResponseEntity<ApiError> apiException(ApiException exception, HttpServletRequest request) {
+        return ResponseEntity.status(exception.status())
+                .body(ApiError.of(request, exception.code(), exception.getMessage()));
+    }
+
+    @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
+    ResponseEntity<ApiError> conflict(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of(request, "CONFLICT", "The operation conflicts with current data"));
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var fields = new LinkedHashMap<String, String>();
+        exception.getBindingResult().getFieldErrors().forEach(error ->
+                fields.putIfAbsent(error.getField(), error.getDefaultMessage()));
+        var response = new ApiError("VALIDATION_FAILED", "Invalid request fields", fields, ApiError.correlationId(
+                ((ServletWebRequest) request).getRequest()));
+        return handleExceptionInternal(exception, response, headers, status, request);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        if (!(body instanceof ApiError)) {
+            var servletRequest = ((ServletWebRequest) request).getRequest();
+            body = switch (status.value()) {
+                case 400 -> ApiError.of(servletRequest, "INVALID_REQUEST", "Invalid request");
+                case 404 -> ApiError.of(servletRequest, "NOT_FOUND", "Resource not found");
+                case 405 -> ApiError.of(servletRequest, "METHOD_NOT_ALLOWED", "Method not allowed");
+                case 415 -> ApiError.of(servletRequest, "UNSUPPORTED_MEDIA_TYPE", "Unsupported media type");
+                default -> ApiError.of(servletRequest, "REQUEST_FAILED", "Request failed");
+            };
+        }
+        return super.handleExceptionInternal(exception, body, headers, status, request);
+    }
+}
