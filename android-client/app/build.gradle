@@ -1,0 +1,71 @@
+plugins { id 'com.android.application' }
+
+def apiUrl = { String property, String fallback, boolean requireHttps ->
+    String value = providers.gradleProperty(property).getOrElse(fallback).trim()
+    URI uri = URI.create(value)
+    if (!(uri.scheme in ['http', 'https']) || !uri.host || uri.rawQuery != null ||
+            uri.rawFragment != null || uri.rawUserInfo != null || (requireHttps && uri.scheme != 'https')) {
+        throw new GradleException("Invalid backend URL in ${property}")
+    }
+    groovy.json.JsonOutput.toJson(value.endsWith('/') ? value : value + '/')
+}
+
+android {
+    namespace 'ru.mirea.flowershop.android'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId 'ru.mirea.flowershop.android'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+    buildTypes {
+        debug {
+            buildConfigField 'String', 'API_BASE_URL',
+                apiUrl('FLOWERSHOP_DEBUG_API_URL', 'http://10.0.2.2:8080/api/', false)
+        }
+        release {
+            buildConfigField 'String', 'API_BASE_URL',
+                apiUrl('FLOWERSHOP_API_URL', 'https://example.invalid/api/', true)
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    packaging {
+        resources.excludes += ['META-INF/LICENSE.md', 'META-INF/LICENSE-notice.md']
+    }
+}
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.coordinatorlayout:coordinatorlayout:1.2.0'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'com.squareup.retrofit2:retrofit:2.11.0'
+    implementation 'com.squareup.retrofit2:converter-gson:2.11.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.google.code.gson:gson:2.11.0'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
+}

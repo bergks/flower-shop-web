@@ -1,0 +1,3 @@
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keep class ru.mirea.flowershop.android.model.** { *; }
+-keep class ru.mirea.flowershop.android.net.ApiFailure$Details { *; }

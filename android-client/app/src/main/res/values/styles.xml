@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.FlowerShop" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#356148</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#A8526D</item>
+    </style>
+</resources>

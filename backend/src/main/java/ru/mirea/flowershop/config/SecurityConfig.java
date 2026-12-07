@@ -122,6 +122,8 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/auth/csrf").permitAll()
                         .requestMatchers(csrfPaths).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/native/login",
+                                "/api/auth/native/refresh", "/api/auth/native/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/auth/change-password").authenticated()
                         .requestMatchers(swagger).access((authentication, context) -> {

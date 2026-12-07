@@ -59,6 +59,10 @@ docker compose --env-file .env -f backend/docker-compose.yml up --build -d --wai
 
 Чтобы открыть документацию API, войдите как администратор и перейдите в [раздел Swagger API](http://localhost:8080/admin/swagger). Нажмите **Скопировать токен**, затем **Открыть Swagger UI**. В Swagger нажмите **Authorize** и вставьте токен. Там доступны методы, параметры и схемы ответов.
 
+## КР №4. Android-клиент
+
+Откройте `android-client` в Android Studio после запуска backend. Инструкции по SDK, адресу REST API, сборке и входу находятся в [README Android-клиента](android-client/README.md).
+
 ## Тестовые данные
 
 ### Быстрый старт в отдельной БД
