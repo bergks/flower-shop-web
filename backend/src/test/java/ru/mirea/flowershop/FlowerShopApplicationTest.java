@@ -94,6 +94,47 @@ class FlowerShopApplicationTest {
     }
 
     @Test
+    void nativeSessionUsesJsonAndRotatesRefreshWithoutCookies() throws Exception {
+        String email = createUser(RoleName.VIEWER, false).getEmail();
+        var credentials = json.writeValueAsString(Map.of("email", email, "password", PASSWORD));
+        mvc.perform(post("/api/auth/login").header("X-Client-Type", "NATIVE")
+                        .contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/native/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().is4xxClientError());
+        mvc.perform(post("/api/auth/native/login").header("X-Client-Type", "NATIVE")
+                        .header(HttpHeaders.COOKIE, "browser=session")
+                        .contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().is4xxClientError());
+        mvc.perform(post("/api/auth/native/login").header("X-Client-Type", "NATIVE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "incorrect-test-password"))))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        var login = body(mvc.perform(post("/api/auth/native/login").header("X-Client-Type", "NATIVE")
+                        .contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andReturn());
+        String access = login.get("accessToken").asText();
+        String previous = login.get("refreshToken").asText();
+        mvc.perform(bearer(get("/api/auth/me"), access)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(email));
+        var refresh = body(mvc.perform(nativeToken("refresh", previous)).andExpect(status().isOk())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE)).andReturn());
+        String rotated = refresh.get("refreshToken").asText();
+        assertThat(rotated).isNotEqualTo(previous);
+        mvc.perform(nativeToken("refresh", previous)).andExpect(status().isUnauthorized());
+        mvc.perform(nativeToken("logout", rotated)).andExpect(status().isNoContent());
+        mvc.perform(bearer(get("/api/auth/me"), refresh.get("accessToken").asText()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private MockHttpServletRequestBuilder nativeToken(String operation, String token) throws Exception {
+        return post("/api/auth/native/" + operation).header("X-Client-Type", "NATIVE")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("refreshToken", token)));
+    }
+
+    @Test
     void healthAndErrorResponses() throws Exception {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));

@@ -1,4 +1,8 @@
-docs
+/docs/*
+!/docs/kr4-architecture.md
+!/docs/kr4-checklist.md
+!/docs/kr4-defense.md
+!/docs/kr4-plan.md
 AGENTS.md
 .env
 .env.*
@@ -6,3 +10,14 @@ AGENTS.md
 backend/target/
 frontend/node_modules/
 frontend/dist/
+android-client/.gradle/
+android-client/**/build/
+android-client/local.properties
+android-client/.idea/
+android-client/**/*.iml
+android-client/**/*.jks
+android-client/**/*.keystore
+android-client/**/*.p12
+android-client/keystore.properties
+android-client/**/*.apk
+android-client/**/*.tmp

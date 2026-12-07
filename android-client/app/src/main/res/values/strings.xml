@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Flower Shop CRM</string>
+    <string name="title_sign_in">Вход в Flower Shop CRM</string>
+    <string name="label_email">Электронная почта</string>
+    <string name="label_password">Пароль</string>
+    <string name="action_sign_in">Войти</string>
+    <string name="error_invalid_email">Введите корректную электронную почту</string>
+    <string name="error_missing_password">Введите пароль</string>
+    <string name="audit_row">%1$s · %2$s\n%3$s · %4$s</string>
+    <string name="order_row_selected">✓ %1$s</string>
+    <string name="missing_value">—</string>
+</resources>
